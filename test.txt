@@ -1,208 +1,179 @@
-Тестові запити до сервісу скорочення посилань (команди у форматі Swagger UI)
-Адреса сервера: http://localhost:8080
-Документація: http://localhost:8080/docs
 
-======================================================================
-1. GET /health
-======================================================================
+# Репозиторій: https://github.com/yaaana14/web_lab6
+# Swagger UI: http://localhost:8080/docs/
 
-# 200: сервіс і база даних працюють
-curl -X 'GET' \
-  'http://localhost:8080/health' \
-  -H 'accept: */*'
 
-# 503: база даних зупинена (перед цим: docker compose stop db)
-curl -X 'GET' \
-  'http://localhost:8080/health' \
-  -H 'accept: */*'
+# 1. Запуск і перевірка стану сервісу
+docker compose up -d
+docker compose ps
 
-======================================================================
-2. GET /api/links
-======================================================================
+# GET /health -> 200 OK: {"status":"ok","database":"up"}
+curl -i -X 'GET' 'http://localhost:8080/health' -H 'accept: */*'
 
-# 200: перелік посилань
-curl -X 'GET' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: */*'
+# GET /api/links -> 200 OK: масив посилань (може бути порожнім).
+curl -i -X 'GET' 'http://localhost:8080/api/links' -H 'accept: */*'
 
-# 500: база даних зупинена (перед цим: docker compose stop db)
-curl -X 'GET' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: */*'
+# 2. Створення посилань: POST /api/links
+# 201 Created: сервер генерує унікальний код; clicks = 0.
+# У заголовку Location — /api/links/<згенерований код>.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com/long"}'
 
-======================================================================
-3. POST /api/links
-======================================================================
+# 201 Created: власний alias my-link.
+# Location: /api/links/my-link; shortUrl: http://localhost:8080/my-link.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com","alias":"my-link"}'
 
-# 201: посилання зі згенерованим кодом
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com/long/path?x=1"
-}'
+# 409 Conflict (ALIAS_TAKEN): той самий alias уже зайнятий.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com","alias":"my-link"}'
 
-# 201: посилання з власним alias my-link
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com",
-  "alias": "my-link"
-}'
+# 400 Bad Request (INVALID_URL): некоректна адреса.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"not a url"}'
 
-# 201: посилання з alias delete-me (буде видалене в кроці 5)
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com/delete-me",
-  "alias": "delete-me"
-}'
+# Додаткові перевірки валідації — усі мають повернути 400 Bad Request.
 
-# 409: alias my-link уже зайнятий
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com",
-  "alias": "my-link"
-}'
+# Заборонений протокол FTP.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"ftp://example.com"}'
 
-# 400: url не є адресою
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "not a url"
-}'
+# Немає обов'язкового поля url.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"alias":"abc"}'
 
-# 400: недозволена схема (ftp)
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "ftp://example.com/file"
-}'
+# Некоректний формат alias.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com","alias":"a!"}'
 
-# 400: alias із недозволеним символом
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com",
-  "alias": "a!"
-}'
+# Зарезервований alias.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com","alias":"docs"}'
 
-# 400: зарезервований alias (збігається зі службовим шляхом)
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com",
-  "alias": "docs"
-}'
+# Поле clicks формується сервером; клієнт не може його задавати.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com","clicks":5}'
 
-# 400: невідоме поле в тілі запиту (clicks формує лише сервер)
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com",
-  "clicks": 5
-}'
+# Не дозволяються адреси самого сервісу (запобігання циклам).
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"http://localhost:8080/my-link"}'
 
-# 500: база даних зупинена (перед цим: docker compose stop db)
-curl -X 'POST' \
-  'http://localhost:8080/api/links' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.com"
-}'
+# 3. Читання ресурсів
+# GET /api/links -> 200 OK: список створених посилань.
+curl -i -X 'GET' 'http://localhost:8080/api/links' -H 'accept: */*'
 
-======================================================================
-4. GET /api/links/{code}
-======================================================================
+# GET /api/links/{code} -> 200 OK: інформація про my-link.
+curl -i -X 'GET' 'http://localhost:8080/api/links/my-link' -H 'accept: */*'
 
-# 200: посилання знайдено
-curl -X 'GET' \
-  'http://localhost:8080/api/links/my-link' \
-  -H 'accept: */*'
+# GET /api/links/{code} -> 404 Not Found (LINK_NOT_FOUND).
+curl -i -X 'GET' 'http://localhost:8080/api/links/nonexistent' -H 'accept: */*'
 
-# 404: посилання не існує
-curl -X 'GET' \
-  'http://localhost:8080/api/links/nonexistent' \
-  -H 'accept: */*'
 
-======================================================================
-5. PATCH /api/links/{code}
-======================================================================
+# 4. Зміна посилання: PATCH /api/links/{code}
+# 200 OK: originalUrl змінюється, code, createdAt і clicks — ні.
+curl -i -X 'PATCH' 'http://localhost:8080/api/links/my-link' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.org/new"}'
 
-# 200: адресу змінено
-curl -X 'PATCH' \
-  'http://localhost:8080/api/links/my-link' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.org/new-target"
-}'
+# 400 Bad Request: некоректна нова адреса.
+curl -i -X 'PATCH' 'http://localhost:8080/api/links/my-link' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"nope"}'
 
-# 400: некоректна нова адреса
-curl -X 'PATCH' \
-  'http://localhost:8080/api/links/my-link' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "nope"
-}'
+# 404 Not Found: коректна адреса, але запис не існує.
+curl -i -X 'PATCH' 'http://localhost:8080/api/links/nonexistent' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.org/new"}'
 
-# 404: посилання не існує
-curl -X 'PATCH' \
-  'http://localhost:8080/api/links/nonexistent' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: application/json' \
-  -d '{
-  "url": "https://example.org/new-target"
-}'
 
-======================================================================
-6. DELETE /api/links/{code}
-======================================================================
+# 5. Перенаправлення і підрахунок переходів
+# GET /{code} -> 302 Found.
+# Location: https://example.org/new
+# Cache-Control: no-store
+# Content-Length: 0
+# Запит без -L: curl не переходить за Location автоматично.
+curl -i 'http://localhost:8080/my-link'
 
-# 204: посилання видалено
-curl -X 'DELETE' \
-  'http://localhost:8080/api/links/delete-me' \
-  -H 'accept: */*'
+# Повторні переходи для перевірки лічильника.
+curl -i 'http://localhost:8080/my-link'
+curl -i 'http://localhost:8080/my-link'
 
-# 404: повторне видалення того самого посилання
-curl -X 'DELETE' \
-  'http://localhost:8080/api/links/delete-me' \
-  -H 'accept: */*'
+# 200 OK: clicks має зрости на 3 порівняно з попереднім значенням.
+curl -i -X 'GET' 'http://localhost:8080/api/links/my-link' -H 'accept: */*'
 
-======================================================================
-7. GET /{code}: перехід за коротким посиланням
-(у Swagger UI не виконується через CORS, перевірено в терміналі
-командою curl.exe; -i показує код стану і заголовки)
-======================================================================
+# 404 Not Found: неіснуючий короткий код.
+curl -i 'http://localhost:8080/nonexistent'
 
-# 302: перенаправлення на оригінальну адресу (заголовок Location)
-curl -i http://localhost:8080/my-link
 
-# 404: короткого посилання не існує
-curl -i http://localhost:8080/nonexistent
+# 6. Видалення: DELETE /api/links/{code}
+# Створюємо окремий тестовий запис, щоб не видаляти потрібні посилання.
+# 201 Created. Якщо alias зайнятий, вибрати інший і замінити його нижче.
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com/delete","alias":"lab6-delete-test"}'
 
-# Перевірка підрахунку переходів: після кількох викликів вище
-# поле clicks має збільшитися
-curl -X 'GET' \
-  'http://localhost:8080/api/links/my-link' \
-  -H 'accept: */*'
+# 204 No Content: запис видалено, тіло відповіді відсутнє.
+curl -i -X 'DELETE' 'http://localhost:8080/api/links/lab6-delete-test' -H 'accept: */*'
+
+# 404 Not Found: повторне видалення вже видаленого запису.
+curl -i -X 'DELETE' 'http://localhost:8080/api/links/lab6-delete-test' -H 'accept: */*'
+
+
+# 7. Недоступність PostgreSQL — 503 і всі 500
+# Зупиняємо ТІЛЬКИ базу. Сервер Express залишається увімкненим.
+docker compose stop db
+docker compose ps -a
+
+# GET /health -> 503 Service Unavailable.
+# {"status":"error","database":"down"}
+curl -i -X 'GET' 'http://localhost:8080/health' -H 'accept: */*'
+
+# Наступні шість запитів повинні повернути 500 Internal Server Error.
+# {"code":"INTERNAL_ERROR","message":"Internal server error"}
+
+# GET /api/links -> 500
+curl -i -X 'GET' 'http://localhost:8080/api/links' -H 'accept: */*'
+
+# POST /api/links -> 500 (тіло правильне, щоб дійти до запиту в БД).
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.com/test500","alias":"test500"}'
+
+# GET /api/links/{code} -> 500
+curl -i -X 'GET' 'http://localhost:8080/api/links/my-link' -H 'accept: */*'
+
+# PATCH /api/links/{code} -> 500
+curl -i -X 'PATCH' 'http://localhost:8080/api/links/my-link' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://example.org/new"}'
+
+# DELETE /api/links/{code} -> 500
+# Виконувати лише після перевірки, що база зупинена (health = 503).
+curl -i -X 'DELETE' 'http://localhost:8080/api/links/my-link' -H 'accept: */*'
+
+# GET /{code} -> 500
+curl -i 'http://localhost:8080/my-link'
+
+# Відновлюємо базу. Зачекати до готовності PostgreSQL.
+docker compose start db
+docker compose ps
+
+# GET /health -> 200 OK після відновлення.
+curl -i -X 'GET' 'http://localhost:8080/health' -H 'accept: */*'
+
+
+# 8. Збереження даних після перезапуску контейнерів
+# У звіті використано google, youtube і wiki.
+# Створювати їх, лише якщо таких alias ще немає (інакше буде 409).
+# Для повторного незалежного тесту підійдуть також записи з розділу 2.
+
+# 201 Created (якщо alias вільний).
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://www.google.com/","alias":"google"}'
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://www.youtube.com/","alias":"youtube"}'
+curl -i -X 'POST' 'http://localhost:8080/api/links' -H 'accept: */*' -H 'Content-Type: application/json' -d '{"url":"https://www.wikipedia.org/","alias":"wiki"}'
+
+# Три переходи за коротким посиланням: 302, Location, Cache-Control.
+curl -i 'http://localhost:8080/google'
+curl -i 'http://localhost:8080/google'
+curl -i 'http://localhost:8080/google'
+
+# 200 OK: зафіксувати список, createdAt та clicks ДО перезапуску.
+curl -i -X 'GET' 'http://localhost:8080/api/links' -H 'accept: */*'
+
+# Зупинка й повторний запуск без видалення томів.
+docker compose down
+docker compose up -d
+
+# Зачекати до готовності сервера та БД; health -> 200.
+curl -i -X 'GET' 'http://localhost:8080/health' -H 'accept: */*'
+
+# 200 OK: той самий список, createdAt і clicks ПІСЛЯ перезапуску.
+curl -i -X 'GET' 'http://localhost:8080/api/links' -H 'accept: */*'
+
+# Кінець тестування.
+# Покриття статусів з openapi.yaml:
+# GET    /health             : 200, 503
+# GET    /api/links          : 200, 500
+# POST   /api/links          : 201, 400, 409, 500
+# GET    /api/links/{code}   : 200, 404, 500
+# PATCH  /api/links/{code}   : 200, 400, 404, 500
+# DELETE /api/links/{code}   : 204, 404, 500
+# GET    /{code}             : 302, 404, 500
