@@ -1,0 +1,289 @@
+openapi: 3.1.0
+info:
+  title: URL Shortener API
+  version: 1.0.0
+  description: >
+    Сервіс скорочення посилань. Дозволяє створити коротке посилання
+    (з власним alias або згенерованим кодом), перейти за ним із підрахунком
+    переходів, переглянути, змінити та видалити посилання.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: http://localhost:8080
+    description: Локальний запуск через docker compose
+security: []
+tags:
+  - name: Links
+    description: Керування короткими посиланнями
+  - name: Redirect
+    description: Перехід за коротким посиланням
+  - name: System
+    description: Службові операції
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      summary: Перевірити стан сервісу та бази даних
+      responses:
+        '200':
+          description: Сервіс і база даних працюють
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example: { status: ok, database: up }
+        '503':
+          description: База даних недоступна
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example: { status: error, database: down }
+
+  /api/links:
+    get:
+      tags: [Links]
+      operationId: listLinks
+      summary: Отримати перелік усіх посилань
+      responses:
+        '200':
+          description: Масив посилань (від найновіших)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Link'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Links]
+      operationId: createLink
+      summary: Створити коротке посилання
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLinkRequest'
+      responses:
+        '201':
+          description: Посилання створено
+          headers:
+            Location:
+              description: Адреса створеного ресурсу
+              schema:
+                type: string
+                examples: ['/api/links/aB3xK9']
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Запропонований alias уже зайнятий
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                code: ALIAS_TAKEN
+                message: Alias is already in use
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/links/{code}:
+    parameters:
+      - $ref: '#/components/parameters/Code'
+    get:
+      tags: [Links]
+      operationId: getLink
+      summary: Отримати інформацію про одне посилання
+      responses:
+        '200':
+          description: Посилання знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Links]
+      operationId: updateLink
+      summary: Змінити оригінальну адресу посилання
+      description: Лічильник переходів і дата створення не змінюються.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateLinkRequest'
+      responses:
+        '200':
+          description: Адресу змінено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Link'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Links]
+      operationId: deleteLink
+      summary: Видалити посилання
+      responses:
+        '204':
+          description: Посилання видалено
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /{code}:
+    get:
+      tags: [Redirect]
+      operationId: followLink
+      summary: Перейти за коротким посиланням
+      description: >
+        Перенаправляє на оригінальну адресу кодом 302 і збільшує лічильник
+        переходів. Код 302 обрано, щоб браузер не кешував перенаправлення
+        і кожен перехід доходив до сервера.
+      parameters:
+        - $ref: '#/components/parameters/Code'
+      responses:
+        '302':
+          description: Перенаправлення на оригінальну адресу
+          headers:
+            Location:
+              description: Оригінальна адреса
+              required: true
+              schema:
+                type: string
+                format: uri
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  parameters:
+    Code:
+      name: code
+      in: path
+      required: true
+      description: Короткий код або alias (3–32 символи A-Z, a-z, 0-9, _ , -)
+      schema:
+        type: string
+      example: aB3xK9
+
+  schemas:
+    CreateLinkRequest:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Оригінальна адреса (лише http або https)
+          examples: ['https://example.com/very/long/path?x=1']
+        alias:
+          type: string
+          minLength: 3
+          maxLength: 32
+          pattern: '^[A-Za-z0-9_-]+$'
+          description: Власний короткий код (необовʼязково)
+          examples: ['my-link']
+    UpdateLinkRequest:
+      type: object
+      required: [url]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          examples: ['https://example.org/new-target']
+    Link:
+      type: object
+      required: [code, shortUrl, originalUrl, createdAt, clicks]
+      properties:
+        code:
+          type: string
+          examples: ['aB3xK9']
+        shortUrl:
+          type: string
+          format: uri
+          examples: ['http://localhost:8080/aB3xK9']
+        originalUrl:
+          type: string
+          format: uri
+          examples: ['https://example.com/very/long/path?x=1']
+        createdAt:
+          type: string
+          format: date-time
+        clicks:
+          type: integer
+          minimum: 0
+          examples: [3]
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          examples: ['INVALID_URL']
+        message:
+          type: string
+          examples: ['url must be a valid http(s) address']
+    Health:
+      type: object
+      required: [status, database]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+        database:
+          type: string
+          enum: [up, down]
+
+  responses:
+    BadRequest:
+      description: Некоректні вхідні дані
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INVALID_URL
+            message: url must be a valid http(s) address
+    NotFound:
+      description: Посилання з таким кодом не існує
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: LINK_NOT_FOUND
+            message: Link not found
+    InternalError:
+      description: Внутрішня помилка сервера (наприклад, база даних недоступна)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: INTERNAL_ERROR
+            message: Internal server error
