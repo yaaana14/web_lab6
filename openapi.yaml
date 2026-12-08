@@ -157,8 +157,9 @@ paths:
       summary: Перейти за коротким посиланням
       description: >
         Перенаправляє на оригінальну адресу кодом 302 і збільшує лічильник
-        переходів. Код 302 обрано, щоб браузер не кешував перенаправлення
-        і кожен перехід доходив до сервера.
+        переходів. Код 302 означає тимчасове перенаправлення.
+        Заголовок Cache-Control: no-store забороняє кешування відповіді,
+        щоб кожен новий перехід за коротким посиланням доходив до сервера.
       parameters:
         - $ref: '#/components/parameters/Code'
       responses:
@@ -171,6 +172,12 @@ paths:
               schema:
                 type: string
                 format: uri
+            Cache-Control:
+              description: Заборона кешування відповіді
+              required: true
+              schema:
+                type: string
+                enum: [no-store]
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
@@ -206,6 +213,7 @@ components:
           pattern: '^[A-Za-z0-9_-]+$'
           description: Власний короткий код (необовʼязково)
           examples: ['my-link']
+
     UpdateLinkRequest:
       type: object
       required: [url]
@@ -216,6 +224,7 @@ components:
           format: uri
           maxLength: 2048
           examples: ['https://example.org/new-target']
+
     Link:
       type: object
       required: [code, shortUrl, originalUrl, createdAt, clicks]
@@ -238,6 +247,7 @@ components:
           type: integer
           minimum: 0
           examples: [3]
+
     Error:
       type: object
       required: [code, message]
@@ -248,6 +258,7 @@ components:
         message:
           type: string
           examples: ['url must be a valid http(s) address']
+
     Health:
       type: object
       required: [status, database]
@@ -269,6 +280,7 @@ components:
           example:
             code: INVALID_URL
             message: url must be a valid http(s) address
+
     NotFound:
       description: Посилання з таким кодом не існує
       content:
@@ -278,6 +290,7 @@ components:
           example:
             code: LINK_NOT_FOUND
             message: Link not found
+
     InternalError:
       description: Внутрішня помилка сервера (наприклад, база даних недоступна)
       content:
